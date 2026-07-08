@@ -65,6 +65,12 @@ python3 scripts/manga_loader.py download-full --query "葬送的芙莉莲" --cha
 # Resume an incomplete run
 python3 scripts/manga_loader.py download-full --query "葬送的芙莉莲" --resume
 
+# Optional super-resolution, off by default
+# 2x/4x model inference is slow on CPU-only machines; start tiny.
+python3 scripts/manga_loader.py bootstrap --install-upscale
+python3 scripts/manga_loader.py doctor --check-upscale
+python3 scripts/manga_loader.py download-full --query "葬送的芙莉莲" --upscale
+
 # Build split volumes
 python3 scripts/manga_loader.py download-full \
   --query "葬送的芙莉莲" \

@@ -65,6 +65,12 @@ python3 scripts/manga_loader.py download-full --query "葬送的芙莉莲" --cha
 # 续跑未完成任务
 python3 scripts/manga_loader.py download-full --query "葬送的芙莉莲" --resume
 
+# 可选超分，默认关闭
+# CPU-only 机器上 2x/4x 模型推理会很慢，先用小样本验证。
+python3 scripts/manga_loader.py bootstrap --install-upscale
+python3 scripts/manga_loader.py doctor --check-upscale
+python3 scripts/manga_loader.py download-full --query "葬送的芙莉莲" --upscale
+
 # 生成分册
 python3 scripts/manga_loader.py download-full \
   --query "葬送的芙莉莲" \

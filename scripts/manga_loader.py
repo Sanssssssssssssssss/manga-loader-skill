@@ -9,6 +9,7 @@ from epub_checks import audit_epub
 from manga_common import (
     SUBSCRIPTIONS_PATH,
     bootstrap_runtime,
+    bootstrap_upscale_runtime,
     compare_page_counts,
     copy_outputs_to_library,
     copy_split_outputs_to_library,
@@ -33,6 +34,7 @@ from manga_common import (
     search_catalog,
     sync_subscription,
     utc_now,
+    upscale_status,
     validate_epub,
 )
 
@@ -43,6 +45,8 @@ def print_json(payload: object) -> None:
 
 def command_bootstrap(args: argparse.Namespace) -> int:
     report = bootstrap_runtime(force=args.force)
+    if args.install_upscale:
+        report["upscale"] = bootstrap_upscale_runtime(force=args.force)
     print_json(report)
     return 0
 
@@ -55,6 +59,11 @@ def command_doctor(args: argparse.Namespace) -> int:
         audit_library=args.audit_library,
         audit_latest=not args.skip_latest_audit,
     )
+    if args.check_upscale:
+        report["upscale"] = upscale_status(check_imports=True)
+        if not report["upscale"]["ready"]:
+            report["hard_failures"].append("upscale_runtime_not_ready")
+            report["status"] = "fail"
     print_json(report)
     if report["status"] == "fail":
         return 1
@@ -133,6 +142,8 @@ def command_download_full(args: argparse.Namespace) -> int:
         split_max_size_mb=args.split_max_size_mb,
         split_name_template=args.split_name_template,
         resume_existing=args.resume,
+        upscale=args.upscale,
+        upscale_factor=args.upscale_factor,
     )
 
     response: dict[str, object] = {"job_name": job_name, "report": report}
@@ -289,6 +300,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     bootstrap = subparsers.add_parser("bootstrap", help="Create local runtime and install project dependencies")
     bootstrap.add_argument("--force", action="store_true")
+    bootstrap.add_argument("--install-upscale", action="store_true", help="Install optional local super-resolution runtime")
     bootstrap.set_defaults(func=command_bootstrap)
 
     doctor = subparsers.add_parser("doctor", help="Inspect runtime, vendor assets, and optional network availability")
@@ -297,6 +309,7 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--audit-path", action="append", default=[], help="Audit one or more EPUB files")
     doctor.add_argument("--audit-library", action="store_true", help="Audit all merged EPUBs under library")
     doctor.add_argument("--skip-latest-audit", action="store_true", help="Skip automatic audit of the latest job output")
+    doctor.add_argument("--check-upscale", action="store_true", help="Check optional super-resolution runtime")
     doctor.add_argument("--strict", action="store_true", help="Treat warnings as non-zero exit")
     doctor.set_defaults(func=command_doctor)
 
@@ -346,6 +359,11 @@ def build_parser() -> argparse.ArgumentParser:
     download.add_argument("--split-max-size-mb", type=float)
     download.add_argument("--split-name-template")
     download.add_argument("--resume", action="store_true", help="Reuse existing job downloads and chapter EPUBs")
+    upscale_group = download.add_mutually_exclusive_group()
+    upscale_group.add_argument("--upscale", dest="upscale", action="store_true", help="Run optional EPUB super-resolution after merging")
+    upscale_group.add_argument("--no-upscale", dest="upscale", action="store_false", help="Disable super-resolution even if config enables it")
+    download.set_defaults(upscale=None)
+    download.add_argument("--upscale-factor", type=int, choices=[1, 2, 3, 4], help="Override super-resolution factor")
     download.add_argument("--subscribe", action="store_true")
     download.set_defaults(func=command_download_full)
 

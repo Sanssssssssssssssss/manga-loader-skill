@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -25,6 +27,20 @@ STATE_DIR = PROJECT_ROOT / "state"
 VENDOR_DIR = PROJECT_ROOT / "vendor"
 RUNTIME_DIR = PROJECT_ROOT / ".runtime"
 IS_WINDOWS = sys.platform.startswith("win")
+
+MANGA_EPUB_AUTOMATION_URL = (
+    "https://github.com/YuxuanHan0326/MangaEpubAutomation/releases/download/v0.2.0/"
+    "MangaEpubAutomation-v0.2-win-x64.zip"
+)
+MANGAJANAI_GUI_URL = (
+    "https://github.com/the-database/MangaJaNaiConverterGui/releases/download/1.5.1/"
+    "MangaJaNaiConverterGui-win-Portable.zip"
+)
+MANGAJANAI_MODEL_URLS = [
+    "https://github.com/the-database/MangaJaNai/releases/download/1.0.0/MangaJaNai_V1_ModelsOnly.zip",
+    "https://github.com/the-database/MangaJaNai/releases/download/1.0.0/IllustrationJaNai_V1_ModelsOnly.zip",
+]
+LIBVIPS_WINDOWS_URL = "https://github.com/libvips/build-win64-mxe/releases/download/v8.18.4/vips-dev-x64-all-8.18.4.zip"
 
 SETTINGS_PATH = CONFIG_DIR / "settings.json"
 SETTINGS_EXAMPLE_PATH = CONFIG_DIR / "settings.example.json"
@@ -64,6 +80,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "mangabooks_merged_name": "完整版.epub",
         "archive_previous": True,
         "chapter_index_width": 4,
+    },
+    "upscale": {
+        "enabled": False,
+        "factor": 2,
+        "lossy_quality": 80,
     },
 }
 
@@ -392,6 +413,44 @@ def runtime_kcc_wrapper_path() -> Path:
     return RUNTIME_DIR / "bin" / ("kcc-c2e.cmd" if IS_WINDOWS else "kcc-c2e")
 
 
+def runtime_upscale_root() -> Path:
+    return RUNTIME_DIR / "upscale"
+
+
+def runtime_upscale_python_dir() -> Path:
+    return runtime_upscale_root() / "python-venv"
+
+
+def runtime_upscale_python_path() -> Path:
+    if IS_WINDOWS:
+        return runtime_upscale_python_dir() / "Scripts" / "python.exe"
+    return runtime_upscale_python_dir() / "bin" / "python3"
+
+
+def runtime_upscale_downloads_dir() -> Path:
+    return runtime_upscale_root() / "downloads"
+
+
+def runtime_manga_epub_automation_dir() -> Path:
+    return runtime_upscale_root() / "manga-epub-automation"
+
+
+def runtime_mangajanai_dir() -> Path:
+    return runtime_upscale_root() / "mangajanai"
+
+
+def runtime_libvips_dir() -> Path:
+    return runtime_upscale_root() / "libvips"
+
+
+def runtime_upscale_models_dir() -> Path:
+    return runtime_upscale_root() / "models"
+
+
+def runtime_upscale_deps_path() -> Path:
+    return runtime_upscale_root() / "manga_epub_automation.deps.json"
+
+
 def build_downloader_from_source(target_path: Path) -> None:
     source_dir = vendor_downloader_source_dir()
     manifest = source_dir / "Cargo.toml"
@@ -410,6 +469,332 @@ def build_downloader_from_source(target_path: Path) -> None:
     shutil.copy2(built, target_path)
     copy_windows_downloader_runtime_dlls(target_path, cargo)
     make_executable(target_path)
+
+
+def download_file(url: str, target: Path) -> Path:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        return target
+    print(f"[DOWNLOAD] {url} -> {target}", file=sys.stderr)
+    with urllib.request.urlopen(url, timeout=120) as response, target.open("wb") as output:
+        shutil.copyfileobj(response, output)
+    return target
+
+
+def extract_zip(zip_path: Path, target_dir: Path, *, force: bool = False) -> Path:
+    if force and target_dir.exists():
+        shutil.rmtree(target_dir)
+    marker = target_dir / f".{zip_path.stem}.extracted"
+    if marker.exists():
+        return target_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zip_path) as zf:
+        zf.extractall(target_dir)
+    marker.write_text(utc_now(), encoding="utf-8")
+    return target_dir
+
+
+def _find_named_file(root: Path, name: str) -> Path | None:
+    if not root.exists():
+        return None
+    direct = root / name
+    if direct.exists():
+        return direct.resolve()
+    matches = sorted([path for path in root.rglob(name) if path.is_file()], key=lambda path: len(path.parts))
+    return matches[0].resolve() if matches else None
+
+
+def upscale_automation_script_path() -> Path | None:
+    return _find_named_file(runtime_manga_epub_automation_dir(), "Invoke-EpubUpscalePipeline.ps1")
+
+
+def upscale_automation_config_path() -> Path | None:
+    return _find_named_file(runtime_manga_epub_automation_dir(), "manga_epub_automation.config.json")
+
+
+def upscale_backend_script_path() -> Path | None:
+    return _find_named_file(runtime_mangajanai_dir(), "run_upscale.py")
+
+
+def libvips_bin_dir() -> Path | None:
+    dll = _find_named_file(runtime_libvips_dir(), "libvips-42.dll")
+    return dll.parent if dll else None
+
+
+def upscale_env() -> dict[str, str]:
+    env = dict(os.environ)
+    vips_bin = libvips_bin_dir()
+    if vips_bin:
+        env["PATH"] = f"{vips_bin}{os.pathsep}{env.get('PATH', '')}"
+    return env
+
+
+def _probe_python_command(cmd: list[str]) -> bool:
+    completed = subprocess.run(
+        [*cmd, "-c", "import sys; raise SystemExit(0 if sys.version_info[:2] in ((3, 10), (3, 11)) else 1)"],
+        text=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return completed.returncode == 0
+
+
+def compatible_upscale_python_command() -> list[str]:
+    if IS_WINDOWS and shutil.which("py"):
+        for version in ("-3.10", "-3.11"):
+            cmd = ["py", version]
+            if _probe_python_command(cmd):
+                return cmd
+    for name in ("python3.10", "python3.11", "python"):
+        located = shutil.which(name)
+        if located and _probe_python_command([located]):
+            return [located]
+    raise FileNotFoundError("upscale needs Python 3.10 or 3.11 for MangaJaNai/PyTorch")
+
+
+def ensure_upscale_python(force: bool = False) -> Path:
+    venv_dir = runtime_upscale_python_dir()
+    if force and venv_dir.exists():
+        shutil.rmtree(venv_dir)
+    python_path = runtime_upscale_python_path()
+    if not python_path.exists():
+        run_command([*compatible_upscale_python_command(), "-m", "venv", venv_dir], cwd=PROJECT_ROOT, capture_output=False)
+    return python_path
+
+
+def install_upscale_python_deps(force: bool = False) -> None:
+    python_path = ensure_upscale_python(force=force)
+    marker = runtime_upscale_root() / "python-deps-v4.ok"
+    if marker.exists() and not force:
+        return
+    run_command([python_path, "-m", "pip", "install", "--upgrade", "pip", "setuptools", "wheel"], cwd=PROJECT_ROOT, capture_output=False)
+    run_command(
+        [
+            python_path,
+            "-m",
+            "pip",
+            "install",
+            "torch==2.1.2",
+            "torchvision==0.16.2",
+            "--index-url",
+            "https://download.pytorch.org/whl/cpu",
+        ],
+        cwd=PROJECT_ROOT,
+        capture_output=False,
+    )
+    run_command(
+        [
+            python_path,
+            "-m",
+            "pip",
+            "install",
+            "numpy<2",
+            "opencv-python",
+            "pyvips",
+            "rarfile",
+            "chainner-ext",
+            "Pillow",
+            "facexlib==0.3.0",
+            "einops==0.6.1",
+            "safetensors==0.4.0",
+            "spandrel==0.3.4",
+            "spandrel-extra-arches==0.1.1",
+            "sanic",
+            "nvidia-ml-py",
+            "psutil",
+        ],
+        cwd=PROJECT_ROOT,
+        capture_output=False,
+    )
+    marker.write_text(utc_now(), encoding="utf-8")
+
+
+def write_upscale_deps_config() -> Path:
+    backend_script = upscale_backend_script_path()
+    if backend_script is None:
+        raise FileNotFoundError("MangaJaNai backend script not found; run bootstrap --install-upscale")
+    kcc_command = resolve_kcc_command(load_settings(), auto_bootstrap=True)
+    payload = {
+        "version": 1,
+        "paths": {
+            "python_exe": str(runtime_upscale_python_path()),
+            "backend_script": str(backend_script),
+            "models_dir": str(runtime_upscale_models_dir()),
+            "kcc_exe": str(kcc_command) if kcc_command else "",
+        },
+        "progress": {
+            "enabled": True,
+            "refresh_seconds": 1,
+            "eta_min_samples": 8,
+            "noninteractive_log_interval_seconds": 10,
+        },
+    }
+    return write_json(runtime_upscale_deps_path(), payload)
+
+
+def patch_upscale_automation_script() -> None:
+    script = upscale_automation_script_path()
+    if script is None:
+        return
+    text = script.read_text(encoding="utf-8")
+    patched = text.replace(
+        "$entries = Convert-ToObjectArray -Value $imageInfo.Entries",
+        "$entries = @(Convert-ToObjectArray -Value $imageInfo.Entries)",
+    ).replace(
+        "$groupEntries = Convert-ToObjectArray -Value $groups[$fmt]",
+        "$groupEntries = @(Convert-ToObjectArray -Value $groups[$fmt])",
+    )
+    if patched != text:
+        script.write_text(patched, encoding="utf-8")
+
+
+def patch_mangajanai_backend() -> None:
+    backend_root = runtime_mangajanai_dir() / "current" / "backend" / "src"
+    replacements = {
+        backend_root / "accelerator_detection.py": {
+            "from typing import Any, Optional, Sequence, override": "from typing import Any, Optional, Sequence\nfrom typing_extensions import override",
+        },
+        backend_root / "nodes" / "properties" / "inputs" / "generic_inputs.py": {
+            "from typing import Any, Literal, Never, NotRequired, TypedDict, TypeVar": "from typing import Any, Literal, TypedDict, TypeVar\nfrom typing_extensions import Never, NotRequired",
+        },
+        backend_root / "nodes" / "properties" / "inputs" / "numeric_inputs.py": {
+            "from typing import Literal, Never, Union": "from typing import Literal, Union\nfrom typing_extensions import Never",
+        },
+    }
+    for target, edits in replacements.items():
+        if not target.exists():
+            continue
+        text = target.read_text(encoding="utf-8")
+        patched = text
+        for old, new in edits.items():
+            patched = patched.replace(old, new)
+        if patched != text:
+            target.write_text(patched, encoding="utf-8")
+
+    spandrel_init = backend_root / "spandrel_custom" / "__init__.py"
+    if spandrel_init.exists():
+        text = spandrel_init.read_text(encoding="utf-8")
+        install_block = '''def install(*, ignore_duplicates: bool = False) -> list[ArchSupport]:
+    """
+    Try to install the extra architectures into the main registry.
+
+    If `ignore_duplicates` is True, the function will not raise an error
+    if the installation fails due to any of the architectures having already
+    been installed (but they won't be replaced by ones from this package).
+    """
+    try:
+        return MAIN_REGISTRY.add(*CUSTOM_REGISTRY, ignore_duplicates=ignore_duplicates)
+    except TypeError:
+        try:
+            return MAIN_REGISTRY.add(*CUSTOM_REGISTRY)
+        except Exception:
+            if ignore_duplicates:
+                return []
+            raise'''
+        patched = re.sub(
+            r"def install\(\*, ignore_duplicates: bool = False\) -> list\[ArchSupport\]:.*?(?=\n\n__all__)",
+            install_block,
+            text,
+            flags=re.S,
+        )
+        if patched != text:
+            spandrel_init.write_text(patched, encoding="utf-8")
+
+
+def bootstrap_upscale_runtime(force: bool = False) -> dict[str, Any]:
+    if not IS_WINDOWS:
+        raise OSError("MangaEpubAutomation upstream release is Windows-only")
+    root = runtime_upscale_root()
+    downloads = runtime_upscale_downloads_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    downloads.mkdir(parents=True, exist_ok=True)
+
+    automation_zip = download_file(MANGA_EPUB_AUTOMATION_URL, downloads / Path(MANGA_EPUB_AUTOMATION_URL).name)
+    mangajanai_zip = download_file(MANGAJANAI_GUI_URL, downloads / Path(MANGAJANAI_GUI_URL).name)
+    libvips_zip = download_file(LIBVIPS_WINDOWS_URL, downloads / Path(LIBVIPS_WINDOWS_URL).name)
+    extract_zip(automation_zip, runtime_manga_epub_automation_dir(), force=force)
+    extract_zip(mangajanai_zip, runtime_mangajanai_dir(), force=force)
+    extract_zip(libvips_zip, runtime_libvips_dir(), force=force)
+    patch_upscale_automation_script()
+    patch_mangajanai_backend()
+
+    models_dir = runtime_upscale_models_dir()
+    models_dir.mkdir(parents=True, exist_ok=True)
+    for url in MANGAJANAI_MODEL_URLS:
+        archive = download_file(url, downloads / Path(url).name)
+        extract_zip(archive, models_dir, force=False)
+
+    install_upscale_python_deps(force=force)
+    deps_path = write_upscale_deps_config()
+    report = {
+        "upscale_root": str(root),
+        "automation_script": str(upscale_automation_script_path()),
+        "automation_config": str(upscale_automation_config_path()),
+        "backend_script": str(upscale_backend_script_path()),
+        "python": str(runtime_upscale_python_path()),
+        "libvips_bin": str(libvips_bin_dir()),
+        "models_dir": str(models_dir),
+        "deps_config": str(deps_path),
+        "bootstrapped_at": utc_now(),
+    }
+    write_json(root / "bootstrap-upscale-report.json", report)
+    return report
+
+
+def _has_model_files(models_dir: Path) -> bool:
+    if not models_dir.exists():
+        return False
+    return any(path.is_file() and path.suffix.lower() in {".pth", ".pt", ".safetensors", ".onnx"} for path in models_dir.rglob("*"))
+
+
+def upscale_status(*, check_imports: bool = False) -> dict[str, Any]:
+    script = upscale_automation_script_path()
+    config = upscale_automation_config_path()
+    backend = upscale_backend_script_path()
+    python_path = runtime_upscale_python_path()
+    models_dir = runtime_upscale_models_dir()
+    deps_path = runtime_upscale_deps_path()
+    powershell = shutil.which("pwsh") or shutil.which("powershell")
+    vips_bin = libvips_bin_dir()
+    status = {
+        "enabled_by_default": bool(load_settings().get("upscale", {}).get("enabled", False)),
+        "powershell": powershell,
+        "automation_script": str(script) if script else None,
+        "automation_script_exists": bool(script and script.exists()),
+        "automation_config": str(config) if config else None,
+        "automation_config_exists": bool(config and config.exists()),
+        "backend_script": str(backend) if backend else None,
+        "backend_script_exists": bool(backend and backend.exists()),
+        "python": str(python_path),
+        "python_exists": python_path.exists(),
+        "libvips_bin": str(vips_bin) if vips_bin else None,
+        "libvips_exists": bool(vips_bin),
+        "models_dir": str(models_dir),
+        "models_dir_exists": models_dir.exists(),
+        "models_present": _has_model_files(models_dir),
+        "deps_config": str(deps_path),
+        "deps_config_exists": deps_path.exists(),
+        "imports_ok": None,
+        "import_error": None,
+    }
+    if check_imports and python_path.exists() and backend:
+        completed = run_command([python_path, backend, "--help"], cwd=PROJECT_ROOT, check=False, env=upscale_env())
+        status["imports_ok"] = completed.returncode == 0
+        if completed.returncode != 0:
+            status["import_error"] = (completed.stderr or completed.stdout or "").strip()
+    ready_keys = [
+        "powershell",
+        "automation_script_exists",
+        "automation_config_exists",
+        "backend_script_exists",
+        "python_exists",
+        "libvips_exists",
+        "models_dir_exists",
+        "models_present",
+        "deps_config_exists",
+    ]
+    status["ready"] = all(bool(status[key]) for key in ready_keys) and status["imports_ok"] is not False
+    return status
 
 
 def packaging_backend(settings: dict[str, Any]) -> str:
@@ -1653,6 +2038,62 @@ def copy_split_outputs_to_library(title: str, split_epubs: list[Path], author: s
     }
 
 
+def run_epub_upscale(input_epub: Path, output_dir: Path, *, factor: int, lossy_quality: int) -> dict[str, Any]:
+    status = upscale_status(check_imports=False)
+    if not status["ready"]:
+        raise FileNotFoundError("upscale runtime is not ready; run bootstrap --install-upscale then doctor --check-upscale")
+    powershell = str(status["powershell"])
+    script = Path(str(status["automation_script"]))
+    config = Path(str(status["automation_config"]))
+    deps = runtime_upscale_deps_path()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_epub = output_dir / input_epub.name
+    cmd = [
+        powershell,
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        script,
+        "-InputEpubPath",
+        input_epub,
+        "-OutputDirectory",
+        output_dir,
+        "-NoOutputSuffix",
+        "-OverwriteOutputEpub",
+        "-AutoConfirm",
+        "-DepsConfigPath",
+        deps,
+        "-ConfigPath",
+        config,
+        "-UpscaleFactor",
+        str(factor),
+        "-LossyQuality",
+        str(lossy_quality),
+    ]
+    completed = run_command(cmd, cwd=runtime_manga_epub_automation_dir(), check=False, env=upscale_env())
+    if completed.returncode != 0:
+        raise RuntimeError((completed.stderr or completed.stdout or "upscale failed").strip())
+    if not output_epub.exists():
+        candidates = list_epub_files(output_dir)
+        if not candidates:
+            raise FileNotFoundError(f"upscale output not found under: {output_dir}")
+        output_epub = candidates[-1]
+    validation = validate_epub(output_epub)
+    audit = audit_epub(output_epub, require_fixed_layout=True, require_page_images=True)
+    return {
+        "enabled": True,
+        "status": "ok",
+        "factor": factor,
+        "lossy_quality": lossy_quality,
+        "input_epub": str(input_epub),
+        "output_epub": str(output_epub),
+        "output_dir": str(output_dir),
+        "validation": validation,
+        "audit": audit,
+    }
+
+
 def execute_pipeline(
     *,
     comic_id: str,
@@ -1666,6 +2107,8 @@ def execute_pipeline(
     split_max_size_mb: float | None = None,
     split_name_template: str | None = None,
     resume_existing: bool = False,
+    upscale: bool | None = None,
+    upscale_factor: int | None = None,
 ) -> dict[str, Any]:
     settings = load_settings()
     packaging = settings.get("packaging", {})
@@ -1745,6 +2188,22 @@ def execute_pipeline(
         )
     validation = validate_epub(merged_epub)
     audit = audit_epub(merged_epub, require_fixed_layout=True, require_page_images=True)
+    final_merged_epub = merged_epub
+    final_validation = validation
+    final_audit = audit
+    upscale_settings = settings.get("upscale", {})
+    upscale_enabled = bool(upscale_settings.get("enabled", False)) if upscale is None else bool(upscale)
+    upscale_report: dict[str, Any] = {"enabled": False, "status": "skipped"}
+    if upscale_enabled:
+        upscale_report = run_epub_upscale(
+            merged_epub,
+            job_root / "upscaled",
+            factor=int(upscale_factor or upscale_settings.get("factor", 2) or 2),
+            lossy_quality=int(upscale_settings.get("lossy_quality", 80) or 80),
+        )
+        final_merged_epub = Path(str(upscale_report["output_epub"]))
+        final_validation = upscale_report["validation"]
+        final_audit = upscale_report["audit"]
 
     split_report: dict[str, Any] | None = None
     split_epubs: list[Path] = []
@@ -1769,7 +2228,7 @@ def execute_pipeline(
     library_copy = copy_outputs_to_library(
         title,
         epubs_root,
-        merged_epub,
+        final_merged_epub,
         merged_file_name,
         author,
         chapter_epubs=chapter_epubs,
@@ -1791,9 +2250,11 @@ def execute_pipeline(
         "packaging_backend": backend,
         "chapter_epub_count": len(chapter_epubs),
         "merged_epub": str(merged_epub),
+        "final_merged_epub": str(final_merged_epub),
+        "upscale": upscale_report,
         "library": library_copy,
-        "validation": validation,
-        "audit": audit,
+        "validation": final_validation,
+        "audit": final_audit,
         "split": split_report,
         "completed_at": utc_now(),
     }

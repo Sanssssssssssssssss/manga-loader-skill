@@ -32,5 +32,10 @@
     "mangabooks_merged_name": "完整版.epub",
     "archive_previous": true,
     "chapter_index_width": 4
+  },
+  "upscale": {
+    "enabled": false,
+    "factor": 2,
+    "lossy_quality": 80
   }
 }

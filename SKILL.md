@@ -82,6 +82,8 @@ scripts\manga_loader.cmd <subcommand> ...
 - 想刷新订阅：`subscriptions run --all` 或 `--subscription <id>`
 - 想从现有单章 EPUB 重建合订本：`rebuild-merged --chapter-epub-dir <dir> --output <file> --title <title>`
 - 想从现有单章 EPUB 重建分册：`rebuild-split --chapter-epub-dir <dir> --output-dir <dir> --title <title>`
+- 想下载后做超分：先 `bootstrap --install-upscale`，再 `download-full --query <title> --upscale`
+- 想关闭超分：不传 `--upscale`；如配置里开启过，显式传 `--no-upscale`
 - 想先看分册方案：`plan-volumes --chapter-epub-dir <dir> --title <title>`
 - 想核对页数是否异常：`compare-pages --chapter-epub-dir <dir> [--merged <file>] [--volumes-dir <dir>]`
 - 想查 XML/manifest/spine 是否坏掉：`validate-epub --path <file>`
@@ -102,6 +104,15 @@ python3 scripts/manga_loader.py bootstrap
 python3 scripts/manga_loader.py doctor --check-network
 ```
 
+安装并检查可选超分依赖（默认关闭，不会自动用于下载）：
+
+```bash
+python3 scripts/manga_loader.py bootstrap --install-upscale
+python3 scripts/manga_loader.py doctor --check-upscale
+```
+
+没有 GPU 时，`--upscale` 的 2x/4x 模型推理会很慢；先用小样本确认，再处理整本。
+
 搜索：
 
 ```bash
@@ -112,6 +123,12 @@ python3 scripts/manga_loader.py search --query "葬送的芙莉莲"
 
 ```bash
 python3 scripts/manga_loader.py download-full --query "葬送的芙莉莲"
+```
+
+一次性下载并在合订本生成后做超分：
+
+```bash
+python3 scripts/manga_loader.py download-full --query "葬送的芙莉莲" --upscale
 ```
 
 一次性下载并做分册：
@@ -158,6 +175,7 @@ python3 scripts/manga_loader.py subscribe \
 这几种检查解决的是不同层面的问题，不要混用：
 
 - `doctor`：环境、依赖、网络是否可跑
+- `doctor --check-upscale`：可选超分依赖是否可跑
 - `compare-pages`：单章页数和合并后页数是否一致
 - `validate-epub`：XML、manifest、spine、引用是否损坏
 - `scripts/epub_audit.py`：fixed-layout、作者、导航、页面语义是否像漫画 EPUB
