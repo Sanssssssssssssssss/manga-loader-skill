@@ -644,6 +644,53 @@ def patch_upscale_automation_script() -> None:
         "$groupEntries = Convert-ToObjectArray -Value $groups[$fmt]",
         "$groupEntries = @(Convert-ToObjectArray -Value $groups[$fmt])",
     )
+    native_capture = """    $lines = New-Object 'System.Collections.Generic.List[string]'
+    & $PythonExe $BackendScript --settings $runtimePath 2>&1 | ForEach-Object {
+        $line = [string]$_
+        $lines.Add($line) | Out-Null
+        [System.IO.File]::AppendAllText($LogPath, $line + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+        if ($null -ne $ProgressLineCallback) {
+            try {
+                & $ProgressLineCallback $line
+            }
+            catch {
+                if (Test-DebugLog) {
+                    Write-DebugLine ("Progress callback failed: {0}" -f $_.Exception.Message)
+                }
+            }
+        }
+        if (Test-DebugLog) { Write-Host $line }
+    }
+    $exitCode = $LASTEXITCODE"""
+    tolerant_capture = """    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $exitCode = 0
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        # Native stderr can contain harmless PyTorch CPU warnings. Do not let
+        # PowerShell convert those warning lines into terminating errors.
+        $ErrorActionPreference = 'Continue'
+        & $PythonExe $BackendScript --settings $runtimePath 2>&1 | ForEach-Object {
+            $line = [string]$_
+            $lines.Add($line) | Out-Null
+            [System.IO.File]::AppendAllText($LogPath, $line + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+            if ($null -ne $ProgressLineCallback) {
+                try {
+                    & $ProgressLineCallback $line
+                }
+                catch {
+                    if (Test-DebugLog) {
+                        Write-DebugLine ("Progress callback failed: {0}" -f $_.Exception.Message)
+                    }
+                }
+            }
+            if (Test-DebugLog) { Write-Host $line }
+        }
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }"""
+    patched = patched.replace(native_capture, tolerant_capture)
     if patched != text:
         script.write_text(patched, encoding="utf-8")
 
@@ -659,6 +706,21 @@ def patch_mangajanai_backend() -> None:
         },
         backend_root / "nodes" / "properties" / "inputs" / "numeric_inputs.py": {
             "from typing import Literal, Never, Union": "from typing import Literal, Union\nfrom typing_extensions import Never",
+        },
+        backend_root / "nodes" / "impl" / "pytorch" / "auto_split.py": {
+            "    dtype = torch.float32\n    if use_fp16:": "    dtype = torch.float32\n    device_type = getattr(device, \"type\", None)\n    if str(device) == \"cpu\" or str(device_type) == \"cpu\" or getattr(device_type, \"value\", None) == \"cpu\":\n        use_fp16 = False\n    if use_fp16:",
+            "    dtype = torch.float32\n    if device.type == \"cpu\":\n        use_fp16 = False\n    if use_fp16:": "    dtype = torch.float32\n    device_type = getattr(device, \"type\", None)\n    if str(device) == \"cpu\" or str(device_type) == \"cpu\" or getattr(device_type, \"value\", None) == \"cpu\":\n        use_fp16 = False\n    if use_fp16:",
+            "            autocast_enabled = is_device_type_supported_for_autocast(device) and use_fp16\n            \n            with torch.autocast(device_type=autocast_device_type, dtype=dtype, enabled=autocast_enabled):": "            autocast_enabled = is_device_type_supported_for_autocast(device) and use_fp16\n            autocast_dtype = dtype\n            if autocast_device_type == \"cpu\":\n                autocast_enabled = False\n                autocast_dtype = torch.float32\n            \n            with torch.autocast(device_type=autocast_device_type, dtype=autocast_dtype, enabled=autocast_enabled):",
+            "            autocast_enabled = is_device_type_supported_for_autocast(device) and use_fp16\n            if autocast_device_type == \"cpu\":\n                autocast_enabled = False\n                dtype = torch.float32\n            \n            with torch.autocast(device_type=autocast_device_type, dtype=dtype, enabled=autocast_enabled):": "            autocast_enabled = is_device_type_supported_for_autocast(device) and use_fp16\n            autocast_dtype = dtype\n            if autocast_device_type == \"cpu\":\n                autocast_enabled = False\n                autocast_dtype = torch.float32\n            \n            with torch.autocast(device_type=autocast_device_type, dtype=autocast_dtype, enabled=autocast_enabled):",
+            "            with torch.autocast(device_type=autocast_device_type, dtype=autocast_dtype, enabled=autocast_enabled):\n                output_tensor = model(input_tensor)": "            if autocast_enabled:\n                with torch.autocast(device_type=autocast_device_type, dtype=autocast_dtype, enabled=True):\n                    output_tensor = model(input_tensor)\n            else:\n                output_tensor = model(input_tensor)",
+        },
+        backend_root / "packages" / "chaiNNer_pytorch" / "pytorch" / "io" / "load_model.py": {
+            "        if exec_options.use_fp16:\n            if model_descriptor.supports_half:": "        pytorch_device_type = getattr(pytorch_device, \"type\", None)\n        if str(pytorch_device) == \"cpu\" or str(pytorch_device_type) == \"cpu\" or getattr(pytorch_device_type, \"value\", None) == \"cpu\":\n            model_descriptor.model.float()\n        elif exec_options.use_fp16:\n            if model_descriptor.supports_half:",
+            "        if pytorch_device.type == \"cpu\":\n            model_descriptor.model.float()\n        elif exec_options.use_fp16:\n            if model_descriptor.supports_half:": "        pytorch_device_type = getattr(pytorch_device, \"type\", None)\n        if str(pytorch_device) == \"cpu\" or str(pytorch_device_type) == \"cpu\" or getattr(pytorch_device_type, \"value\", None) == \"cpu\":\n            model_descriptor.model.float()\n        elif exec_options.use_fp16:\n            if model_descriptor.supports_half:",
+        },
+        backend_root / "run_upscale.py": {
+            "import time\nfrom collections.abc import Callable": "import time\nimport traceback\nfrom collections.abc import Callable",
+            "        if is_image:\n            image = ai_upscale_image(image, model_tile_size, model)\n\n            # convert back to grayscale": "        if is_image:\n            try:\n                image = ai_upscale_image(image, model_tile_size, model)\n            except BaseException:\n                traceback.print_exc()\n                postprocess_queue.put(POSTPROCESS_SENTINEL)\n                os._exit(1)\n\n            # convert back to grayscale",
         },
     }
     for target, edits in replacements.items():
