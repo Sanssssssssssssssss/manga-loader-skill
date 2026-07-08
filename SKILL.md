@@ -53,6 +53,14 @@ description: Search manga by title or comic_id, create local subscriptions, down
 python3 scripts/manga_loader.py <subcommand> ...
 ```
 
+On Windows, prefer the Python launcher or the bundled cmd wrapper because
+`python` / `python3` may be Microsoft Store aliases:
+
+```powershell
+py -3 scripts/manga_loader.py <subcommand> ...
+scripts\manga_loader.cmd <subcommand> ...
+```
+
 所有面向用户或上层 Agent 的正式动作都应由它发起。
 
 ## 默认执行顺序

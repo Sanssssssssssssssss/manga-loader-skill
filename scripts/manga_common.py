@@ -24,6 +24,7 @@ RUNS_DIR = PROJECT_ROOT / "runs"
 STATE_DIR = PROJECT_ROOT / "state"
 VENDOR_DIR = PROJECT_ROOT / "vendor"
 RUNTIME_DIR = PROJECT_ROOT / ".runtime"
+IS_WINDOWS = sys.platform.startswith("win")
 
 SETTINGS_PATH = CONFIG_DIR / "settings.json"
 SETTINGS_EXAMPLE_PATH = CONFIG_DIR / "settings.example.json"
@@ -264,7 +265,7 @@ def run_command(
 ) -> subprocess.CompletedProcess[str]:
     rendered = [str(part) for part in cmd]
     print(f"[RUN] {' '.join(rendered)}", file=sys.stderr)
-    kwargs: dict[str, Any] = {"check": check, "text": True}
+    kwargs: dict[str, Any] = {"check": check, "text": True, "encoding": "utf-8", "errors": "replace"}
     if capture_output:
         kwargs["capture_output"] = True
     else:
@@ -307,8 +308,32 @@ def load_settings() -> dict[str, Any]:
     return deep_merge(DEFAULT_SETTINGS, read_json(SETTINGS_PATH, {}))
 
 
+def platform_executable_name(name: str) -> str:
+    return f"{name}.exe" if IS_WINDOWS else name
+
+
+def make_executable(path: Path) -> None:
+    if not IS_WINDOWS:
+        path.chmod(0o755)
+
+
+def copy_windows_downloader_runtime_dlls(target_path: Path, cargo_path: str) -> None:
+    if not IS_WINDOWS:
+        return
+    search_dirs: list[Path] = [Path(cargo_path).resolve().parent]
+    linker = shutil.which("x86_64-w64-mingw32-clang")
+    if linker:
+        search_dirs.append(Path(linker).resolve().parent)
+    for dll_name in ("libunwind.dll",):
+        for search_dir in search_dirs:
+            source = search_dir / dll_name
+            if source.exists():
+                shutil.copy2(source, target_path.parent / dll_name)
+                break
+
+
 def vendor_downloader_binary_path() -> Path:
-    return VENDOR_DIR / "bin" / "copymanga-headless-rs"
+    return VENDOR_DIR / "bin" / platform_executable_name("copymanga-headless-rs")
 
 
 def vendor_downloader_source_dir() -> Path:
@@ -336,11 +361,13 @@ def runtime_python_dir() -> Path:
 
 
 def runtime_python_path() -> Path:
+    if IS_WINDOWS:
+        return runtime_python_dir() / "Scripts" / "python.exe"
     return runtime_python_dir() / "bin" / "python3"
 
 
 def runtime_downloader_path() -> Path:
-    return RUNTIME_DIR / "bin" / "copymanga-headless-rs"
+    return RUNTIME_DIR / "bin" / platform_executable_name("copymanga-headless-rs")
 
 
 def runtime_kcc_root() -> Path:
@@ -356,11 +383,13 @@ def runtime_kcc_python_dir() -> Path:
 
 
 def runtime_kcc_python_path() -> Path:
+    if IS_WINDOWS:
+        return runtime_kcc_python_dir() / "Scripts" / "python.exe"
     return runtime_kcc_python_dir() / "bin" / "python3"
 
 
 def runtime_kcc_wrapper_path() -> Path:
-    return RUNTIME_DIR / "bin" / "kcc-c2e"
+    return RUNTIME_DIR / "bin" / ("kcc-c2e.cmd" if IS_WINDOWS else "kcc-c2e")
 
 
 def build_downloader_from_source(target_path: Path) -> None:
@@ -370,13 +399,17 @@ def build_downloader_from_source(target_path: Path) -> None:
     if not manifest.exists():
         raise FileNotFoundError(f"missing downloader source: {manifest}")
     if not cargo:
-        raise FileNotFoundError("cargo not found and no prebuilt downloader binary available")
+        raise FileNotFoundError(
+            "cargo not found and no platform-compatible prebuilt downloader binary available; "
+            "install Rust/Cargo, then rerun bootstrap"
+        )
     run_command([cargo, "build", "--release"], cwd=source_dir, capture_output=False)
-    built = source_dir / "target" / "release" / "copymanga-headless-rs"
+    built = source_dir / "target" / "release" / platform_executable_name("copymanga-headless-rs")
     if not built.exists():
         raise FileNotFoundError(f"built downloader missing: {built}")
     shutil.copy2(built, target_path)
-    target_path.chmod(0o755)
+    copy_windows_downloader_runtime_dlls(target_path, cargo)
+    make_executable(target_path)
 
 
 def packaging_backend(settings: dict[str, Any]) -> str:
@@ -453,18 +486,30 @@ def bootstrap_kcc_runtime(force: bool = False) -> Path:
         )
 
     wrapper.parent.mkdir(parents=True, exist_ok=True)
-    wrapper.write_text(
-        "\n".join(
-            [
-                "#!/usr/bin/env bash",
-                "set -euo pipefail",
-                f'exec "{runtime_kcc_python_path()}" "{source_dir / "kcc-c2e.py"}" "$@"',
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
-    wrapper.chmod(0o755)
+    if IS_WINDOWS:
+        wrapper.write_text(
+            "\r\n".join(
+                [
+                    "@echo off",
+                    f'"{runtime_kcc_python_path()}" "{source_dir / "kcc-c2e.py"}" %*',
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+    else:
+        wrapper.write_text(
+            "\n".join(
+                [
+                    "#!/usr/bin/env bash",
+                    "set -euo pipefail",
+                    f'exec "{runtime_kcc_python_path()}" "{source_dir / "kcc-c2e.py"}" "$@"',
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+    make_executable(wrapper)
     return wrapper
 
 
@@ -491,7 +536,7 @@ def bootstrap_runtime(force: bool = False) -> dict[str, Any]:
         prebuilt = vendor_downloader_binary_path()
         if prebuilt.exists():
             shutil.copy2(prebuilt, downloader)
-            downloader.chmod(0o755)
+            make_executable(downloader)
         else:
             build_downloader_from_source(downloader)
 
