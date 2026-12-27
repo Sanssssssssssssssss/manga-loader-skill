@@ -1,0 +1,13 @@
+{
+  "name": "manga-loader",
+  "version": "2.0.0",
+  "description": "按章节整理漫画，验收本机分册，定位阅读进度。",
+  "skills": "./skills/",
+  "repository": "https://github.com/Sanssssssssssssssss/manga-loader-skill",
+  "interface": {
+    "displayName": "Manga Loader",
+    "shortDescription": "从页图和授权书源制作漫画，按话续读",
+    "developerName": "Sanssssssssssssssss",
+    "category": "Productivity"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "manga-loader",
+  "version": "2.0.0",
+  "description": "核对漫画目录与书库，制作、验证和续读本机 PDF、EPUB 及 Kindle 原生分册。"
+}
