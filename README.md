@@ -24,6 +24,20 @@ python $cli doctor --require desktop
 
 For an agent, install the whole [skills/manga-loader](skills/manga-loader/) directory. Run the same commands using its own `scripts/manga_loader.py`.
 
+<details>
+<summary>Install the Codex plugin</summary>
+
+Run from a clean checkout. Register the extracted package so the plugin cache only receives the release files. Keep the extracted folder for updates.
+
+```powershell
+python scripts/build_release.py --output dist
+Expand-Archive dist/manga-loader-2.0.0.zip -DestinationPath dist/plugin
+codex plugin marketplace add ./dist/plugin/manga-loader
+codex plugin add manga-loader@manga-loader-local
+```
+
+</details>
+
 ## 📖 Make a book
 
 Put page images in `pages/第1话/`, `pages/第2话/` and so on. Pages and chapters sort numerically. Use a fresh job name each time you start a different edition.

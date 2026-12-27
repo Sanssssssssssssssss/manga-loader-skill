@@ -24,6 +24,20 @@ python $cli doctor --require desktop
 
 给 Agent 使用时，完整安装 [skills/manga-loader](skills/manga-loader/) 目录。把 `$cli` 指向该目录下的 `scripts/manga_loader.py` 即可。
 
+<details>
+<summary>安装 Codex 插件</summary>
+
+在刚克隆的仓库里执行。用解压目录注册插件，缓存里只会复制发布文件。保留该目录，供后续更新使用。
+
+```powershell
+python scripts/build_release.py --output dist
+Expand-Archive dist/manga-loader-2.0.0.zip -DestinationPath dist/plugin
+codex plugin marketplace add ./dist/plugin/manga-loader
+codex plugin add manga-loader@manga-loader-local
+```
+
+</details>
+
 ## 📖 制作第一本
 
 把页图放进 `pages/第1话/`、`pages/第2话/` 等目录。章节和页码按数字排序。每个新版本使用独立任务名。
