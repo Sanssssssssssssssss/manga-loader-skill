@@ -1,0 +1,20 @@
+{
+  "name": "manga-loader-local",
+  "interface": {
+    "displayName": "Manga Loader"
+  },
+  "plugins": [
+    {
+      "name": "manga-loader",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Manga Loader"
+  short_description: "查库存与更新，把漫画制成本机分册，按话续读"
+  default_prompt: "用 $manga-loader 整理本机漫画，核对章节顺序和验收结果，给我可以打开的阅读目录。"
