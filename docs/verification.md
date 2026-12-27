@@ -5,7 +5,7 @@ Run from a clean clone on Windows with Python 3.13 or 3.14. Set `$engine` to a c
 ```powershell
 python -X utf8 -B -m unittest discover -s tests
 python scripts/build_release.py --output dist
-Expand-Archive -LiteralPath dist/manga-loader-2.0.0.zip -DestinationPath unpacked
+Expand-Archive -LiteralPath dist/manga-loader-2.0.1.zip -DestinationPath unpacked
 python unpacked/manga-loader/scripts/accept.py --engine $engine --work ./sample
 ```
 

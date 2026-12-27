@@ -13,7 +13,11 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = 'skills/manga-loader/'
 ART = 'docs/assets/bookbinder.jpg'
-ART_SHA = '6d33c791e97c12377755b21545b1b9e5ac6c5a20e8f49238991cc30804bcb6bd'
+WORDMARK = 'docs/assets/manga-loader.svg'
+ASSETS = {
+    ART: '6d33c791e97c12377755b21545b1b9e5ac6c5a20e8f49238991cc30804bcb6bd',
+    WORDMARK: '84bd60b09b5a282261784db08323200c6ec2d20390080b1a82d1eb30e2cbfa42',
+}
 PREFIX = 'manga-loader/'
 REQUIRED = {
     'AGENTS.md', 'LICENSE', 'plugin.json', '.codex-plugin/plugin.json',
@@ -21,7 +25,7 @@ REQUIRED = {
     '.github/workflows/verify.yml', 'SKILL.md', 'agents/openai.yaml',
     'README.md', 'README.zh-CN.md', 'scripts/manga_loader.py', 'scripts/accept.py',
     SKILL+'SKILL.md', SKILL+'agents/openai.yaml', SKILL+'scripts/manga_loader.py',
-    SKILL+'scripts/engine.py', SKILL+'engine.lock.json', ART,
+    SKILL+'scripts/engine.py', SKILL+'engine.lock.json', *ASSETS,
 }
 
 
@@ -41,8 +45,8 @@ def validate(files):
         check(len(raw) < 1024**2 and '..' not in path.parts and not path.is_absolute()
               and not set(path.parts).intersection({'vendor', 'runs', 'library', 'data', '.tools', 'ready'}),
               'Unexpected path or size ' + name)
-        if name == ART:
-            check(sha256(raw).hexdigest() == ART_SHA, 'Review the changed cover')
+        if name in ASSETS:
+            check(sha256(raw).hexdigest() == ASSETS[name], 'Review the changed artwork ' + name)
             continue
         check(path.suffix in {'.md', '.py', '.cmd', '.yml', '.yaml', '.toml', '.json'}
               or name in {'.gitattributes', '.gitignore', 'LICENSE'}, 'Unexpected format ' + name)
@@ -54,7 +58,7 @@ def validate(files):
         check(not re.search(r'(?i)[a-z]:[\\/]+users[\\/]|gh[pousr]_[A-Za-z0-9]{24,}|github_pat_\w{40,}'
                             r'|-----BEGIN [A-Z ]*PRIVATE KEY-----', text), 'Potential personal data ' + name)
         if path.suffix == '.md':
-            for target in re.findall(r'\]\(([^)]+)\)|<img src="([^"]+)"', text):
+            for target in re.findall(r'\]\(([^)]+)\)|<(?:img|a)\s+[^>]*?\b(?:src|href)="([^"]+)"', text):
                 link = (target[0] or target[1]).split('#')[0]
                 if not link or link.startswith('https://'):
                     continue
@@ -75,7 +79,13 @@ def validate(files):
         check(files[prefix+'SKILL.md'].startswith(b'---\nname: manga-loader\ndescription: '), 'Skill identity')
     for name, other in [('README.md', 'README.zh-CN.md'), ('README.zh-CN.md', 'README.md')]:
         doc = files[name].decode()
-        check(0 < doc.index(other) < doc.index(ART) < doc.index('# Manga Loader'), 'Header order')
+        check(0 < doc.index(WORDMARK) < doc.index(f'href="{other}"') < doc.index(ART),
+              'Check the wordmark, language switch and banner in ' + name)
+        # The navigation links target plain, unique second-level headings.
+        headings = [title.lower().replace(' ', '-') for title in re.findall(r'^## (.+)$', doc, re.M)]
+        anchors = re.findall(r'href="#([^"]+)"', doc)
+        check(len(set(anchors)) >= 2 and all(headings.count(key) == 1 for key in anchors),
+              'Broken or ambiguous section link in ' + name)
     lock = json.loads(files[SKILL+'engine.lock.json'])
     check(re.fullmatch('[0-9a-f]{40}', lock['commit']) and
           'ref: '+lock['commit'] in files['.github/workflows/verify.yml'].decode(), 'Engine pin mismatch')

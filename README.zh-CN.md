@@ -1,21 +1,27 @@
-[English](README.md)　|　**简体中文**
+<h1 align="center">
+  <img src="docs/assets/manga-loader.svg" width="534" alt="manga-loader"><br>
+  <sub>漫画装订室</sub>
+</h1>
 
-<img src="docs/assets/bookbinder.jpg" width="100%" alt="黑白猫把漫画页送进手摇装订机，另一端排着三册装订好的漫画。">
+<p align="center"><strong>简体中文</strong>　·　<a href="README.md">English</a></p>
 
-# Manga Loader
+<p align="center">
+  <a href="#制作第一本"><img src="docs/assets/bookbinder.jpg" width="100%" alt="黑白猫把漫画页送进手摇装订机，另一端排着三册装订好的漫画。"></a>
+</p>
 
-把按话存放的漫画页做成带目录的分册。下次只要记得读到第几话，就能找回对应的书和页码。
+<p align="center">
+  <strong>记住读到第几话就好。</strong><br>
+  散页装订成册，输入话数就能查到分册和页码。
+</p>
 
-[![Windows CI](https://github.com/Sanssssssssssssssss/manga-loader-skill/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Sanssssssssssssssss/manga-loader-skill/actions/workflows/verify.yml) · Python 3.13 / 3.14 · [MIT](LICENSE)
+<p align="center"><strong><a href="#在-windows-上安装">安装</a></strong>&emsp;<a href="#制作第一本">做第一本</a>&emsp;<a href="skills/manga-loader/SKILL.md">Skill</a>&emsp;<a href="docs/migration.md">迁移</a>&emsp;<a href="https://github.com/Sanssssssssssssssss/manga-loader/tree/legacy/v1">旧版</a></p>
 
-[技能入口](skills/manga-loader/SKILL.md) · [从旧版迁移](docs/migration.md) · [旧版 EPUB 工作流](https://github.com/Sanssssssssssssssss/manga-loader-skill/tree/legacy/v1)
-
-## 📚 在 Windows 上安装
+## 在 Windows 上安装
 
 准备好 Git 和 Python 3.13 或 3.14。首次安装会联网获取[锁定版本的 Kindle 后端](skills/manga-loader/engine.lock.json)和桌面依赖，默认使用独立目录。已有 Kindle 书库时请先看[绑定方法](docs/migration.md)。
 
 ```powershell
-git clone https://github.com/Sanssssssssssssssss/manga-loader-skill.git manga-loader
+git clone https://github.com/Sanssssssssssssssss/manga-loader.git
 cd manga-loader
 $cli = (Resolve-Path scripts/manga_loader.py).Path
 python $cli bootstrap
@@ -31,14 +37,14 @@ python $cli doctor --require desktop
 
 ```powershell
 python scripts/build_release.py --output dist
-Expand-Archive dist/manga-loader-2.0.0.zip -DestinationPath dist/plugin
+Expand-Archive dist/manga-loader-2.0.1.zip -DestinationPath dist/plugin
 codex plugin marketplace add ./dist/plugin/manga-loader
 codex plugin add manga-loader@manga-loader-local
 ```
 
 </details>
 
-## 📖 制作第一本
+## 制作第一本
 
 把页图放进 `pages/第1话/`、`pages/第2话/` 等目录。章节和页码按数字排序。每个新版本使用独立任务名。
 
@@ -51,7 +57,7 @@ python $cli locate --job $job --chapter '第10话'
 
 打开结果里的 `reading_page` 即可阅读。默认制作带书签的本机 PDF，保留页边，关闭超分。中断后用 `resume --job $job` 继续。
 
-## 🧭 常用操作
+## 常用操作
 
 | 想做什么 | 接在 `python $cli` 后面 |
 | --- | --- |
@@ -61,3 +67,5 @@ python $cli locate --job $job --chapter '第10话'
 | 主动查一次更新 | `updates check --title '星港'` |
 
 [分组、原生分册与恢复](skills/manga-loader/references/workflow.md) · [验收说明](docs/verification.md) · [项目来源](THIRD_PARTY_NOTICES.md)
+
+[![Windows CI](https://github.com/Sanssssssssssssssss/manga-loader/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Sanssssssssssssssss/manga-loader/actions/workflows/verify.yml) · Python 3.13 / 3.14 · [MIT](LICENSE)

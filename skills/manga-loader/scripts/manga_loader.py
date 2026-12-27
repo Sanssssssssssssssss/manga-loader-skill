@@ -9,8 +9,8 @@ import sys
 
 import engine
 
-VERSION = "2.0.0"
-LEGACY = "https://github.com/Sanssssssssssssssss/manga-loader-skill/tree/legacy/v1"
+VERSION = "2.0.1"
+LEGACY = "https://github.com/Sanssssssssssssssss/manga-loader/tree/legacy/v1"
 OLD = {"download-full", "subscribe", "list-subscriptions", "unsubscribe", "run-subscriptions",
        "rebuild-merged", "rebuild-split", "validate-epub", "compare-pages"}
 LOCAL_OPTIONS = {"input", "from_job", "selection", "title", "author", "format", "profile",
