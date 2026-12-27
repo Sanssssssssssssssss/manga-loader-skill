@@ -2,10 +2,10 @@
 
 **Windows · Python 3.13 / 3.14 · Git**. Version 2 keeps the CLI path and skill name. It uses the [Kindle Scribe engine](https://github.com/Sanssssssssssssssss/kindle-scribe-toolchain/tree/1914d6fa871566b3059eb75f530f4bd52c95f764) for local reading. Keep the old checkout and library while you try the new version in a different folder.
 
-在新目录试用新版，保留原来的订阅、配置和成品。两个版本的回执独立。旧工作流使用 [legacy/v1](https://github.com/Sanssssssssssssssss/manga-loader-skill/tree/legacy/v1) 分支，支持原来的 Linux 环境与 EPUB 功能。
+在新目录试用新版，保留原来的订阅、配置和成品。两个版本的回执独立。旧工作流使用 [legacy/v1](https://github.com/Sanssssssssssssssss/manga-loader/tree/legacy/v1) 分支，支持原来的 Linux 环境与 EPUB 功能。
 
 ```sh
-git clone --branch legacy/v1 --single-branch https://github.com/Sanssssssssssssssss/manga-loader-skill.git manga-loader-v1
+git clone --branch legacy/v1 --single-branch https://github.com/Sanssssssssssssssss/manga-loader.git manga-loader-v1
 ```
 
 | v1 | v2 |

@@ -29,4 +29,4 @@ python $cli fetch --id $id --group $group --title $title --author $author --job 
 | `FETCH_INCOMPLETE` | 查分组、访问条件与网络，保留 `.source` |
 | `PLAN_CONFLICT` / `SCOPE_BLOCKED` | 先核对原计划。仅续做本机任务，新目标另建目录 |
 | `VERIFY_FAILED` | 保留证据，核对源页与成品。用 `explain VERIFY_FAILED` 查后端说明 |
-| `LEGACY_COMMAND` | 需要旧工作流时在独立目录切换到 [legacy/v1](https://github.com/Sanssssssssssssssss/manga-loader-skill/tree/legacy/v1) |
+| `LEGACY_COMMAND` | 需要旧工作流时在独立目录切换到 [legacy/v1](https://github.com/Sanssssssssssssssss/manga-loader/tree/legacy/v1) |
